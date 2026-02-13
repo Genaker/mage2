@@ -68,7 +68,7 @@ class Product
      * ```
      */
     public static function getById($productId){
-        if (self::$counter > 5){
+        if (self::$counter > self::$warningLimit){
             trigger_error("You are loading single product too many times. Use Collection load instead ", E_USER_WARNING);
         }
         static::$counter++;
@@ -100,7 +100,7 @@ class Product
      * ```
      */
     public static function getBySku($productSku){
-        if (self::$counter > 5){
+        if (self::$counter > self::$warningLimit){
             trigger_error("You are loading single product too many times. Use Collection load instead ", E_USER_WARNING);
         }
         static::$counter++;
