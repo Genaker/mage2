@@ -54,9 +54,10 @@ trait DB
      */
     public static function getConnection($connectionName = self::DEFAULT_CONNECTION)
     {
-        if (self::$connection[$connectionName] === null) {
-            return self::$connection[$connectionName] = \Mage::getDBConnection($connectionName);
+        if (!isset(self::$connection[$connectionName]) || self::$connection[$connectionName] === null) {
+            self::$connection[$connectionName] = \Mage::getDBConnection($connectionName);
         }
+        return self::$connection[$connectionName];
     }
 
     /**

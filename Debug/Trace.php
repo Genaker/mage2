@@ -94,7 +94,7 @@ trait Trace
      */
     static function trace($level = null)
     {
-        self::backtrace($level = null);
+        self::backtrace($level);
     }
     /**
      * Display backtrace and die
