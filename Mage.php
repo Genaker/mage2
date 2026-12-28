@@ -153,8 +153,8 @@ class Mage
     }
 
     /**
-     * Eloquent model of Laragento by the name of the table:
-     * Mage::model('sales_order')->with('sales_order_items')->where('status', 'pending')->get()
+     * Eloquent model of Laragento by its short name or by the name of the table:
+     * Mage::model('order')->with('items')->where('status', 'pending')->get()
      *
      * For reading. It writes to the table only: no events, indexes or cache of Magento.
      */

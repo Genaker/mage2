@@ -274,16 +274,20 @@ Mage::transaction(function () {                     // everything is saved, or n
 
 ### Eloquent models
 
-`Mage::model()` gives a ready model for a table of Magento: 346 of them with 745 relations, from
-[Laragento](https://github.com/Genaker/laragento), which Composer installs too.
+`Mage::model()` gives a ready model for a table of Magento: 350 of them, from
+[Laragento](https://github.com/Genaker/laragento), which Composer installs too. The most used ones have
+[short names](https://github.com/Genaker/laragento#short-names), such as `product`, `category`, `customer`, `cart`, `order`, `invoice`.
 
 ```php
-Mage::model('sales_order')->with('sales_order_items')->where('status', 'pending')->latest()->limit(10)->get();
-Mage::model('newsletter_subscriber')->where('subscriber_status', 1)->count();
-Mage::model('customer_entity')->has('sales_orders')->pluck('email');
+Mage::model('order')->with('items')->where('status', 'pending')->latest()->limit(10)->get();
+Mage::model('customer')->has('orders')->pluck('email');
+Mage::model('newsletter_subscriber')->where('subscriber_status', 1)->count();     // any table of Magento
+
+Mage::model('product')->forStore(1)->selectAttributes(['name', 'price'])->selectLabels(['color'])
+    ->whereAttribute('price', '>', 50)->get();
 ```
 
-| | `Mage::orders()`, `Mage::products()` | `Mage::model('sales_order')` |
+| | `Mage::orders()`, `Mage::products()` | `Mage::model('order')` |
 |---|---|---|
 | You get | objects of Magento | Eloquent models |
 | Events, plugins, prices | yes | no |

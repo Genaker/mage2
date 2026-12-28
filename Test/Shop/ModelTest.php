@@ -19,6 +19,22 @@ class ModelTest extends ShopTestCase
         }
     }
 
+    public function testShortNames(): void
+    {
+        foreach (['product' => 'catalog_product_entity', 'products' => 'catalog_product_entity', 'order' => 'sales_order',
+            'order_item' => 'sales_order_item', 'customer' => 'customer_entity', 'cart' => 'quote'] as $name => $table) {
+            self::assertSame($table, Mage::model($name)->getModel()->getTable());
+        }
+    }
+
+    public function testAttributesAreThoseOfMagento(): void
+    {
+        $product = Mage::model('product')->forStore(1)->selectAttributes(['name', 'price'])
+            ->whereAttribute('name', Mage::product(self::SIMPLE)->getName())->where('sku', self::SIMPLE)->firstOrFail();
+
+        self::assertSame((float)Mage::product(self::SIMPLE)->getPrice(), $product->price);
+    }
+
     public function testOrdersWithTheirItems(): void
     {
         $order = Mage::model('sales_order')->with('sales_order_items')->has('sales_order_items')->latest('entity_id')->first();
@@ -57,6 +73,6 @@ class ModelTest extends ShopTestCase
 
     public static function unknownTables(): array
     {
-        return [['no_such_table'], ['SalesOrder'], ['sales_orders'], ['../DB'], ['']];
+        return [['no_such_table'], ['db'], ['SalesOrder'], ['sales_orders'], ['../DB'], ['']];
     }
 }

@@ -54,20 +54,27 @@ class DB2 extends Manager
     }
 
     /**
-     * Query of the Laragento model for this table
+     * Query of the Laragento model for this table, or for a short name: product, order_item
      */
     public static function model(string $table): Builder
     {
         self::boot();
         // sales_order: SalesOrder, core_config_data: CoreConfigDatum
-        $class = 'Laragento\\Models\\' . Str::studly(Str::singular($table));
-        if (!preg_match('/^\w+$/', $table) || !class_exists($class) || (new $class())->getTable() !== $table) {
-            throw new \InvalidArgumentException(
-                "Laragento has no model for the table \"$table\". Use Mage::table() or extend \\Mage\\DB\\Model."
-            );
+        $name = Str::studly(Str::singular($table));
+        if (preg_match('/^[a-z][a-z0-9_]*$/', $table)) {
+            $class = 'Laragento\\Models\\' . $name;
+            if (class_exists($class) && (new $class())->getTable() === $table) {
+                return $class::query();
+            }
+            // Laragento\Product is a short name of Laragento\Models\CatalogProductEntity
+            $class = 'Laragento\\' . $name;
+            if (class_exists($class) && is_subclass_of($class, \Illuminate\Database\Eloquent\Model::class)) {
+                return $class::query();
+            }
         }
-
-        return $class::query();
+        throw new \InvalidArgumentException(
+            "Laragento has no model for the table \"$table\". Use Mage::table() or extend \\Mage\\DB\\Model."
+        );
     }
 
     public static function schema($connection = null)
