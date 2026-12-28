@@ -37,6 +37,7 @@ class SystemTest extends ShopTestCase
     public function testMail(): void
     {
         Mage::setConfig('system/smtp/disable', 0); // FakeTransport gets the e-mails, see bootstrap.php
+        FakeTransport::$sent = []; // other tests make the shop send e-mails too
         $file = tempnam(sys_get_temp_dir(), 'mage');
         file_put_contents($file, 'secret content');
         Mage::mail(['anna@example.com' => 'Anna', 'bob@example.com'])->cc('cc@example.com')->from('shop@example.com', 'Shop')
@@ -65,7 +66,7 @@ class SystemTest extends ShopTestCase
             Mage::mail('anna@example.com')->send();
             self::fail('An empty e-mail');
         } catch (\LogicException) {
-            self::assertSame([], FakeTransport::$sent);
+            self::assertCount(0, FakeTransport::$sent);
         }
         $this->expectExceptionMessage('"anna" is not an e-mail');
         Mage::mail('anna');
