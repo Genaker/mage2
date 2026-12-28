@@ -23,8 +23,36 @@ bin/magento module:enable Mage_Mage
 bin/magento setup:upgrade
 ```
 
-PHP 8.1 or newer, MySQL, MariaDB or PostgreSQL. Laravel's packages can be from 10 to 13 and the tests run with
-12 and 13; Composer takes the newest one that fits your Magento (Laravel 13 needs PHP 8.3). In a class with a namespace write `\Mage::` or `use Mage;`.
+PHP 8.1 or newer. In a class with a namespace write `\Mage::` or `use Mage;`.
+
+### MySQL and PostgreSQL
+
+The same code works with MySQL, MariaDB and PostgreSQL, and there is nothing to set: the library uses the connection that
+Magento has. Magento itself runs on PostgreSQL with [PostGento](https://github.com/Genaker/postgento). Only SQL that you
+write yourself must fit your database: `IFNULL()` does not exist in PostgreSQL, `COALESCE()` works in both.
+The tests run with MySQL 8.4 and PostgreSQL 18.
+
+### Versions and conflicts in Composer
+
+Laravel's database library can be from 10 to 13, and Composer takes the newest one that fits your shop. GitHub checks it on
+every change, also together with [Laragento](https://github.com/Genaker/laragento):
+
+| Magento | PHP | Laravel's database library that Composer takes | Packages of Magento that change |
+|---|---|---|---|
+| 2.4.4, 2.4.5, 2.4.6 | 8.1 | 10 | none |
+| 2.4.7 | 8.2 | 12 | none |
+| 2.4.8 | 8.3 | 12 | none |
+
+There can be a conflict only when another module of your shop needs an old version, for example Laravel 9 or older. Then:
+
+1. `composer why-not illuminate/database 12` names the package that is in the way.
+2. Update the module that asks for the old version. Usually this is enough.
+3. `composer require mage/mage -W --dry-run` shows what would change if Composer may also update installed packages.
+   If you agree with the list, run it without `--dry-run`.
+4. If your shop needs a version that is not in our range, open an issue.
+
+Do not use `--ignore-platform-reqs`, an alias such as `"3.0 as 2.0"`, or a second `vendor` folder inside a module. PHP
+loads a class only once, so both sides get the version that was loaded first: Composer is quiet, and the shop breaks later.
 
 ## Products
 
@@ -360,6 +388,18 @@ bin/magento tinker --execute 'Mage::orders()->sum("grand_total")'
 ```
 
 ## Upgrade from 2.x
+
+```bash
+composer require mage/mage:^3.0
+```
+
+| | 2.x | 3.0 |
+|---|---|---|
+| Products, orders, customers | a few functions | queries as in Laravel: `Mage::orders()->where(...)->latest()->get()` |
+| Cart and order | an order for an invented customer | the real checkout of Magento, with address, shipping and payment |
+| Database | MySQL | MySQL, MariaDB and PostgreSQL |
+| Connection | a second one for Laravel | the one of Magento, with its transactions |
+| Tests | none | 96, with both databases, before and after compilation |
 
 **If you use 2.x, upgrade.** It had a public page `/report` that showed the data of the request, and files from
 `var/report`, to anybody. The page is gone.
