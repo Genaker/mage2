@@ -1,171 +1,84 @@
 <?php
-/**
- * Laravel Query Builder Integration for Magento 2
- * 
- * This class integrates Laravel's Eloquent ORM and Query Builder with Magento 2,
- * providing a modern, expressive way to interact with the database.
- * 
- * @category   Mage
- * @package    Mage_DB
- * @author     Mage Development Team
- * @copyright  Copyright © All rights reserved.
- * @license    GPL-3.0
- * @since      1.0.0
- */
+declare(strict_types=1);
 
 namespace Mage\DB;
 
-use Illuminate\Database\Capsule\Manager as Capsule;
-use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Container\Container;
+use Illuminate\Database\Capsule\Manager;
+use Illuminate\Database\Connection;
+use Magento\Framework\App\DeploymentConfig;
+use Magento\Framework\App\ResourceConnection;
 
 /**
- * DB2 Class - Laravel Query Builder for Magento
- * 
- * Extends Laravel's Capsule Manager to provide seamless integration
- * with Magento's database configuration. Offers modern ORM capabilities
- * and fluent query building.
- * 
- * Features:
- * - Laravel Query Builder syntax
- * - Eloquent ORM support
- * - Automatic Magento configuration integration
- * - Connection pooling and management
- * 
- * @package Mage\DB
- * @since   1.0.0
- * 
- * @example
- * ```php
- * // Using Query Builder
- * $orders = DB2::table('sales_order')
- *     ->where('status', 'complete')
- *     ->orderBy('created_at', 'desc')
- *     ->get();
- * 
- * // Using Raw SQL
- * $results = DB2::select('SELECT * FROM sales_order WHERE status = ?', ['complete']);
- * ```
+ * Laravel's database classes on the connection of Magento: DB2::table('sales_order')->where(...)->get()
+ *
+ * There is no second connection to the database, so both see the same transaction. It starts with the first use.
  */
-class DB2 extends Capsule
+class DB2 extends Manager
 {
+    private static bool $isReady = false;
 
     /**
-     * Database connection instance
-     * 
-     * @var \Illuminate\Database\Capsule\Manager|null
+     * Starts Laravel's part. Only Eloquent models that do not extend \Mage\DB\Model need this call.
      */
-    public $connection = null;
-    
-    /**
-     * Constructor - Initialize the database connection
-     * 
-     * Sets up Laravel's Capsule Manager with Magento's database configuration.
-     */
-    public function __construct()
+    public static function boot(): void
     {
-        parent::__construct();
-        $this->connection = $this->connect();
-    }
-
-    /**
-     * Default database connection parameters
-     * 
-     * @var array<string, string>
-     */
-    protected $baseParams = [
-        'driver' => 'mysql',
-        'host' => 'localhost',
-        'charset' => 'utf8',
-        'collation' => 'utf8_unicode_ci',
-        'prefix' => '',
-    ];
-
-
-    /**
-     * Get Magento configuration from env.php
-     * 
-     * @return array|false Magento configuration array or false on failure
-     */
-    private function getMageConfig()
-    {
-        $path = \BP . '/app/etc/env.php';
-        if ($path !== false) {
-            return include $path;
+        if (self::$isReady) {
+            return;
         }
-        return false;
-    }
-
-    /**
-     * Get Magento's PDO connection
-     * 
-     * @return \Magento\Framework\DB\Adapter\AdapterInterface
-     */
-    private function getMagentoPDOConnection()
-    {
-        return \Mage::getDBConnection('default');
-    }
-
-    /**
-     * Connect to the database using Laravel Capsule
-     * 
-     * Establishes database connection using Magento's configuration
-     * merged with optional custom parameters.
-     * 
-     * @param array $params Additional connection parameters
-     * 
-     * @return \Illuminate\Database\Capsule\Manager The connected Capsule instance
-     * 
-     * @example
-     * ```php
-     * $db = new DB2();
-     * $connection = $db->connect(['charset' => 'utf8mb4']);
-     * ```
-     */
-    public function connect(array $params = [])
-    {
-        if ($this->connection !== null) {
-            return $this->connection;
+        $capsule = new self(new Container());
+        $names = array_keys((array)\Mage::get(DeploymentConfig::class)->get('db/connection')) ?: ['default'];
+        foreach ($names as $name) {
+            $capsule->addConnection(['driver' => 'magento', 'name' => $name], $name);
         }
-        $envParams = $this->getMageConfig()['db']['connection']['default'];
-        $envParams['database'] = $envParams['dbname'];
-        $params = array_merge($envParams, $params);
-        $params = array_merge($this->baseParams, $params);
-        //$resource = \Mage::get('Magento\Framework\App\ResourceConnection')->getConnection('default');
-        //$this->baseParams['pdo'] = $resource->getConnection();
-
-        //$capsule = new Capsule();
-
-        // You can also reuse old magento connection but it is another story;
-        $this->addConnection($params);
-
-        //$capsule->setEventDispatcher(new Dispatcher(new Container));
-
-        $this->setAsGlobal();
-
-        $this->bootEloquent();
-
-        //if(isset($params['log'])) $capsule->getConnection()->enableQueryLog();
-
-        return $this->connection = $this;
+        $capsule->getDatabaseManager()->extend('magento', static fn (array $config) => self::connect($config['name']));
+        $capsule->setAsGlobal();
+        $capsule->bootEloquent();
+        self::$isReady = true;
     }
 
-    /**
-     * Test the database connection
-     * 
-     * Performs a simple query to verify the connection is working.
-     * 
-     * @return array Query results
-     * 
-     * @example
-     * ```php
-     * $db = new DB2();
-     * $result = $db->test();
-     * ```
-     */
-    public function test()
+    public static function connection($connection = null)
     {
-        return $this->connection::select('select * from core_config_data where path = "web/secure/base_url" and scope_id = 0');
+        self::boot();
+
+        return parent::connection($connection);
     }
 
+    public static function table($table, $as = null, $connection = null)
+    {
+        self::boot();
+
+        return parent::table($table, $as, $connection);
+    }
+
+    public static function schema($connection = null)
+    {
+        self::boot();
+
+        return parent::schema($connection);
+    }
+
+    public static function __callStatic($method, $parameters)
+    {
+        return self::connection()->$method(...$parameters);
+    }
+
+    private static function connect(string $name): Connection
+    {
+        $resource = \Mage::get(ResourceConnection::class);
+        $magento = $resource->getConnection($name);
+        $pdo = $magento->getConnection();
+        $database = (string)$magento->fetchOne(
+            $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'pgsql' ? 'SELECT current_database()' : 'SELECT DATABASE()'
+        );
+        $class = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'pgsql' ? PostgresConnection::class : MySqlConnection::class;
+        $connection = new $class($pdo, $database, (string)$resource->getTablePrefix(), [
+            'name' => $name,
+            'driver' => $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_general_ci',
+        ]);
+
+        return $connection->setMagentoConnection($magento);
+    }
 }

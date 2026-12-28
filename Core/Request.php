@@ -1,16 +1,8 @@
 <?php
+
 namespace Mage\Core;
 
-use Magento\Framework\App\RequestInterface;
-
-class Request
+/** Name of version 2, use \Mage\Request */
+class Request extends \Mage\Request
 {
-    public static $request = null;
-    public static function getRequest()
-    {
-        if (static::$request === null) {
-            static::$request = \Mage::get(RequestInterface::class);
-        }
-        return static::$request;
-    }
 }

@@ -1,340 +1,315 @@
 <?php
-
-/**
- * Mage Facade - Main entry point for Magento 2 simplified development
- * 
- * This file provides a facade pattern implementation that simplifies interaction
- * with Magento 2's complex dependency injection system and object manager.
- * 
- * @category   Mage
- * @package    Mage_Core
- * @author     Mage Development Team
- * @copyright  Copyright © All rights reserved.
- * @license    GPL-3.0
- * @version    1.0.0
- * @link       https://github.com/genaker/magento2-mage
- * @since      1.0.0
- */
-
 declare(strict_types=1);
 
-use \Mage\Logger\Log;
-use \Mage\Debug\Dump;
-use \Mage\Debug\Trace;
-use \Mage\DB\DB;
-use \Mage\DB\DB2;
-use \Mage\Core\Registry;
-
-\Kint\Renderer\RichRenderer::$theme = 'aante-dark.css';
-\Kint\Renderer\RichRenderer::$folder = true;
-((new DB2()));
-
+use Illuminate\Database\Connection;
+use Illuminate\Database\Query\Builder;
+use Mage\Cache\Cache;
+use Mage\Cart\Cart;
+use Mage\Category\Category;
+use Mage\Config\Config;
+use Mage\Customer\Customer;
+use Mage\DB\DB2;
+use Mage\Order\Order;
+use Mage\Product\Product;
+use Mage\Support\Query;
+use Magento\Framework\App\Bootstrap;
 use Magento\Framework\App\ObjectManager;
+use Magento\Framework\App\RequestInterface;
+use Magento\Framework\App\ResourceConnection;
+use Magento\Framework\App\State;
+use Magento\Framework\DB\Adapter\AdapterInterface;
+use Magento\Framework\Event\ManagerInterface;
+use Magento\Framework\ObjectManager\ConfigLoaderInterface;
+use Magento\Framework\ObjectManagerInterface;
+use Magento\Framework\UrlInterface;
+use Magento\Store\Api\Data\StoreInterface;
+use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Mage Facade Class
- * 
- * Provides a simplified static interface to Magento 2 core functionality.
- * This facade serves as a "static proxy" to underlying classes in Magento's
- * service container, providing expressive syntax while maintaining flexibility.
- * 
- * Features:
- * - Fast, accessible Object Manager operations
- * - Registry pattern for object caching
- * - Debug and logging capabilities
- * - Database abstraction layer
- * - Configuration management
- * - URL generation
- * - Event dispatching
- * 
- * @category   Mage
- * @package    Mage_Core
- * @author     Mage Development Team
- * @since      1.0.0
- * 
- * @method static void debug(string $message, array $context = []) Debug logging
- * @method static void info(string $message, array $context = []) Info logging
- * @method static void error(string $message, array $context = []) Error logging
- * @method static void warning(string $message, array $context = []) Warning logging
- * @method static void dump(mixed $var) Dump variable using Symfony VarDumper
- * @method static void dd(mixed $var) Dump and die
- * @method static void backtrace(?int $level = null) Display backtrace
- * @method static mixed rget(string $key, bool $exception = true) Get registry value
- * @method static mixed rset(string $key, mixed $value) Set registry value
- * @method static void rdel(string $key, bool $exception = true) Delete registry value
+ * Magento 2 in one class. Everything starts with Mage:: and most of it reads like Laravel, see README.md.
  */
 class Mage
 {
-    use Log;
-    use Registry;
-    use Trace;
-    use Dump;
-    use DB;
+    use \Mage\Logger\Log;
+    use \Mage\Core\Registry;
+    use \Mage\Debug\Dump;
+
+    // ---------------------------------------------------------------- the shop
 
     /**
-     * Magento Object Manager instance
-     * 
-     * @var ObjectManager|null
+     * Product by SKU (string) or ID (integer), null when there is none
      */
-    public static $objectManager = null;
-
-    /**
-     * Object Manager alias for shorter access
-     * 
-     * @var ObjectManager|null
-     */
-    public static $om = null;
-
-    /**
-     * Class registry for singleton pattern implementation
-     * 
-     * @var array<string, object>
-     */
-    public static $classRegistry = [];
-
-    /**
-     * Get or create an instance of a class using Magento's Object Manager
-     * 
-     * This method implements a singleton pattern with optional forced creation.
-     * When $new is false, it will return cached instances for better performance.
-     * 
-     * @param string $className The fully qualified class name to instantiate
-     * @param bool $new Whether to force creation of a new instance (default: false)
-     * 
-     * @return object The requested class instance
-     * 
-     * @throws \Exception If class cannot be instantiated
-     * 
-     * @example
-     * ```php
-     * // Get singleton instance
-     * $storeManager = Mage::get(\Magento\Store\Model\StoreManagerInterface::class);
-     * 
-     * // Force new instance
-     * $newProduct = Mage::get(\Magento\Catalog\Model\Product::class, true);
-     * ```
-     */
-    public static function get(string $className, bool $new = false)
+    public static function product(int|string $id): ?\Magento\Catalog\Model\Product
     {
-        if ($new === false) {
-            if (isset(self::$classRegistry[$className])) {
-                return self::$classRegistry[$className];
-            }
-            if (!isset(self::$objectManager)) {
-                self::omInit();
-            }
-            self::$classRegistry[$className] = self::$objectManager->get($className);
-            return self::$classRegistry[$className];
-        }
-
-        return self::$objectManager->create($className);
+        return Product::find($id);
     }
 
     /**
-     * Initialize the Object Manager
-     * 
-     * Initializes Magento's Object Manager if not already set and creates
-     * an alias for easier access.
-     * 
-     * @return ObjectManager The Object Manager instance
-     * 
-     * @since 1.0.0
+     * Mage::products()->where('price', '>', 50)->orderBy('name')->limit(10)->get()
      */
-    public static function omInit()
+    public static function products(): Query
     {
-        if (!isset(self::$objectManager)) {
-            self::$objectManager = ObjectManager::getInstance();
-            self::$om = self::$objectManager;
-        }
-        return self::$om;
+        return Product::query();
+    }
+
+    public static function category(int $id): ?\Magento\Catalog\Model\Category
+    {
+        return Category::find($id);
+    }
+
+    public static function categories(): Query
+    {
+        return Category::query();
     }
 
     /**
-     * Alias function for get() method
-     * 
-     * Provides shorter syntax for object instantiation.
-     * 
-     * @param string $className The fully qualified class name
-     * @param bool $new Whether to force creation of new instance
-     * 
-     * @return object The requested class instance
-     * 
-     * @see self::get()
+     * Order by its number (string, "000000012") or ID (integer), null when there is none
      */
-    public static function om(string $className, bool $new = false)
+    public static function order(int|string $id): ?\Magento\Sales\Model\Order
+    {
+        return Order::find($id);
+    }
+
+    public static function orders(): Query
+    {
+        return Order::query();
+    }
+
+    /**
+     * Customer by e-mail (string) or ID (integer), null when there is none
+     */
+    public static function customer(int|string $id): ?\Magento\Customer\Model\Customer
+    {
+        return Customer::find($id);
+    }
+
+    public static function customers(): Query
+    {
+        return Customer::query();
+    }
+
+    /**
+     * Cart of the visitor, or another one by its ID or its masked ID
+     */
+    public static function cart(int|string|null $id = null): Cart
+    {
+        return $id === null ? Cart::current() : Cart::find($id);
+    }
+
+    /**
+     * Any collection as a query: Mage::query(\Magento\Cms\Model\ResourceModel\Page\Collection::class)->get()
+     */
+    public static function query(string $collectionClass): Query
+    {
+        return new Query(self::create($collectionClass));
+    }
+
+    // ---------------------------------------------------------------- database
+
+    /**
+     * Laravel's connection. It is the connection of Magento, so both are in the same transaction.
+     */
+    public static function db(string $name = 'default'): Connection
+    {
+        return DB2::connection($name);
+    }
+
+    /**
+     * Mage::table('sales_order')->where('grand_total', '>', 100)->count()
+     */
+    public static function table(string $table, ?string $as = null): Builder
+    {
+        return self::db()->table($table, $as);
+    }
+
+    /**
+     * Runs the function in a transaction: everything is saved, or nothing when it throws
+     */
+    public static function transaction(callable $callback): mixed
+    {
+        return self::db()->transaction(\Closure::fromCallable($callback));
+    }
+
+    /**
+     * Magento's own adapter
+     */
+    public static function getConnection(string $name = 'default'): AdapterInterface
+    {
+        return self::get(ResourceConnection::class)->getConnection($name);
+    }
+
+    public static function getDBConnection(string $name = 'default'): AdapterInterface
+    {
+        return self::getConnection($name);
+    }
+
+    // ---------------------------------------------------------------- settings, cache, request
+
+    /**
+     * Mage::config('general/locale/code'), with a default value and a store if you need them
+     */
+    public static function config(string $path, mixed $default = null, int|string|null $store = null): mixed
+    {
+        return Config::get($path, $default, $store);
+    }
+
+    public static function setConfig(string $path, mixed $value, string $scope = 'default', int $scopeId = 0): void
+    {
+        Config::set($path, $value, $scope, $scopeId);
+    }
+
+    public static function getConfigValue(string $path, int|string|null $storeId = null): mixed
+    {
+        return Config::get($path, null, $storeId);
+    }
+
+    /**
+     * Mage::cache()->remember('key', 3600, fn () => ...), or a value: Mage::cache('key', 'default')
+     */
+    public static function cache(?string $key = null, mixed $default = null): mixed
+    {
+        return $key === null ? new Cache() : Cache::get($key, $default);
+    }
+
+    /**
+     * A parameter of the request, or the whole request
+     */
+    public static function request(?string $name = null, mixed $default = null): mixed
+    {
+        $request = self::get(RequestInterface::class);
+
+        return $name === null ? $request : $request->getParam($name, $default);
+    }
+
+    public static function store(int|string|null $id = null): StoreInterface
+    {
+        return self::get(StoreManagerInterface::class)->getStore($id);
+    }
+
+    public static function url(string $path = '', array $params = []): string
+    {
+        return self::get(UrlInterface::class)->getUrl($path, $params);
+    }
+
+    public static function getUrl(string $path = '/'): string
+    {
+        return self::url($path);
+    }
+
+    public static function getMediaURL(): string
+    {
+        return self::store()->getBaseUrl(UrlInterface::URL_TYPE_MEDIA);
+    }
+
+    // ---------------------------------------------------------------- events
+
+    public static function event(string $name, array $data = []): void
+    {
+        self::get(ManagerInterface::class)->dispatch($name, $data);
+    }
+
+    public static function dispatchEvent(string $eventName, array $data = []): void
+    {
+        self::event($eventName, $data);
+    }
+
+    // ---------------------------------------------------------------- objects
+
+    /**
+     * The shared object of a class or an interface. With true it is a new one.
+     */
+    public static function get(string $className, bool $new = false): mixed
+    {
+        return $new ? self::create($className) : self::getObjectManager()->get(ltrim($className, '\\'));
+    }
+
+    /**
+     * A new object; the arguments are by the names of the parameters of its constructor
+     */
+    public static function create(string $className, array $arguments = []): mixed
+    {
+        return self::getObjectManager()->create(ltrim($className, '\\'), $arguments);
+    }
+
+    public static function make(string $className, array $arguments = []): mixed
+    {
+        return self::create($className, $arguments);
+    }
+
+    public static function om(string $className, bool $new = false): mixed
     {
         return self::get($className, $new);
     }
 
-    /**
-     * Create a new instance of the specified class
-     * 
-     * Always creates a new instance, bypassing the singleton registry.
-     * 
-     * @param string $className The fully qualified class name
-     * 
-     * @return object New instance of the specified class
-     * 
-     * @example
-     * ```php
-     * $product = Mage::create(\Magento\Catalog\Model\Product::class);
-     * ```
-     */
-    public static function create(string $className)
+    public static function getObjectManager(): ObjectManagerInterface
     {
-        return self::get($className, true);
+        return ObjectManager::getInstance();
     }
 
-    /**
-     * Get version information from Magento's composer.json
-     * 
-     * @param string $key The key to retrieve from composer.json (default: 'version')
-     * 
-     * @return string|array|null The requested value from composer.json
-     * 
-     * @throws \Exception If composer.json cannot be read
-     */
-    static function getVersion($key = 'version')
+    public static function getOM(): ObjectManagerInterface
     {
-        $composerJson = json_decode(file_get_contents(BP . '/composer.json'), true);
-        return $composerJson[$key];
+        return self::getObjectManager();
     }
 
+    // ---------------------------------------------------------------- Magento itself
+
     /**
-     * Get the media URL for the current store
-     * 
-     * Returns the base media URL with caching for performance.
-     * 
-     * @return string The media URL
-     * 
-     * @example
-     * ```php
-     * $mediaUrl = Mage::getMediaURL();
-     * // Returns: https://example.com/pub/media/
-     * ```
+     * Starts Magento in a script of your own. After it everything else works.
+     *
+     * @param string $area frontend, adminhtml, crontab or global
+     * @param string|null $root folder of the shop; found by itself when the script is somewhere inside
      */
-    static function getMediaURL()
+    public static function boot(string $area = 'frontend', ?string $root = null): void
     {
-        if (!isset(self::$registry['media_url'])) {
-            $storeManager = Mage::get(\Magento\Store\Model\StoreManagerInterface::class);
-            self::$registry['media_url'] = $storeManager->getStore()->getBaseUrl(\Magento\Framework\UrlInterface::URL_TYPE_MEDIA);
+        if (!defined('BP')) {
+            $root ??= self::findRoot(getcwd() ?: __DIR__) ?? self::findRoot(__DIR__);
+            if ($root === null || !is_file($root . '/app/bootstrap.php')) {
+                throw new \RuntimeException('Magento is not found. Give its folder: Mage::boot(root: "/var/www/shop")');
+            }
+            require_once $root . '/app/bootstrap.php';
         }
-        return self::$registry['media_url'];
+        try {
+            $objectManager = ObjectManager::getInstance();
+        } catch (\RuntimeException $e) {
+            $objectManager = Bootstrap::create(BP, $_SERVER)->getObjectManager();
+        }
+        try {
+            $objectManager->get(State::class)->getAreaCode();
+        } catch (\Magento\Framework\Exception\LocalizedException $e) {
+            $objectManager->get(State::class)->setAreaCode($area);
+            if ($area !== 'global') {
+                $objectManager->configure($objectManager->get(ConfigLoaderInterface::class)->load($area));
+            }
+        }
     }
+
     /**
-     * Get Magento's base path
-     * 
-     * @return string The absolute path to Magento installation
+     * developer, production or default
      */
-    static function getBasePath()
+    public static function getMode(): string
+    {
+        return self::get(State::class)->getMode();
+    }
+
+    public static function getVersion(): string
+    {
+        return self::get(\Magento\Framework\App\ProductMetadataInterface::class)->getVersion();
+    }
+
+    public static function getBasePath(): string
     {
         return BP;
     }
 
-    /**
-     * Generate URL for the given path
-     * 
-     * @param string $path The URL path (default: '/')
-     * 
-     * @return string The complete URL
-     * 
-     * @example
-     * ```php
-     * $homeUrl = Mage::getUrl();
-     * $productUrl = Mage::getUrl('catalog/product/view/id/1');
-     * ```
-     */
-    public static function getUrl($path = '/')
+    private static function findRoot(string $folder): ?string
     {
-        return self::get('\Magento\Framework\UrlInterface')->getUrl($path);
-    }
+        while (!is_file($folder . '/app/bootstrap.php')) {
+            if (dirname($folder) === $folder) {
+                return null;
+            }
+            $folder = dirname($folder);
+        }
 
-    /**
-     * Dispatch a Magento event
-     * 
-     * @param string $eventName The name of the event to dispatch
-     * @param array $data Event data to pass to observers
-     * 
-     * @return void
-     * 
-     * @example
-     * ```php
-     * Mage::dispatchEvent('custom_event', ['product' => $product]);
-     * ```
-     */
-    public static function dispatchEvent($eventName, $data = [])
-    {
-        self::get('Magento\Framework\Event\Manager')->dispatch($eventName, $data);
-    }
-
-
-    /**
-     * Get database connection by name
-     * 
-     * @param string $connectionName The connection name (default: 'default')
-     * 
-     * @return \Magento\Framework\DB\Adapter\AdapterInterface Database connection
-     * 
-     * @example
-     * ```php
-     * $connection = Mage::getDBConnection();
-     * $select = $connection->select()->from('sales_order');
-     * ```
-     */
-    public static function getDBConnection($connectionName = 'default')
-    {
-        return self::get('\Magento\Framework\App\ResourceConnection')->getConnection($connectionName);
-    }
-
-    /**
-     * Get Magento application mode
-     * 
-     * @return string The current application mode (developer, production, default)
-     */
-    public static function getMode()
-    {
-        return self::get('\Magento\Framework\App\State')->getMode();
-    }
-
-    /**
-     * Get the Object Manager instance
-     * 
-     * @return ObjectManager The Object Manager instance
-     * 
-     * @see self::omInit()
-     */
-    public static function getObjectManager()
-    {
-        return self::omInit();
-    }
-
-    /**
-     * Get the Object Manager instance (alias)
-     * 
-     * @return ObjectManager The Object Manager instance
-     * 
-     * @see self::getObjectManager()
-     */
-    public static function getOM()
-    {
-        return self::getObjectManager();
-    }
-    /**
-     * Retrieve configuration value for store by path
-     * 
-     * @param string $path The configuration path (e.g., 'web/secure/base_url')
-     * @param int|null $storeId The store ID (null for current store)
-     * 
-     * @return string|null The configuration value
-     * 
-     * @example
-     * ```php
-     * $baseUrl = Mage::getConfigValue('web/secure/base_url');
-     * $storeName = Mage::getConfigValue('general/store_information/name', 1);
-     * ```
-     */
-    public static function getConfigValue($path, $storeId = null)
-    {
-        return self::get('\Magento\Framework\App\Config\ScopeConfigInterface')->getValue($path, '\Magento\Store\Model\ScopeInterface::SCOPE_STORE', $storeId);
+        return $folder;
     }
 }

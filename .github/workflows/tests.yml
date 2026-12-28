@@ -1,0 +1,114 @@
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  # The library needs no special Magento. This one runs without a search server and with both databases.
+  MAGENTO: Genaker/postgento
+  STORE: https://github.com/Genaker/postgento/releases/download/demo-store
+  SHOP_URL: http://127.0.0.1:8080/
+jobs:
+  shop:
+    name: ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [MySQL, Postgres]
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_USER: magento, POSTGRES_PASSWORD: magento, POSTGRES_DB: magento }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U magento" --health-interval 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: magento, MYSQL_DATABASE: magento, MYSQL_USER: magento, MYSQL_PASSWORD: magento }
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -pmagento" --health-interval 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: "${{ env.MAGENTO }}", path: magento, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mage, persist-credentials: false }
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_pgsql, pdo_mysql, intl, gd, soap, xsl, zip, bcmath, sockets, sodium, ftp, opcache
+          ini-values: memory_limit=-1, opcache.enable_cli=1
+          tools: composer:v2
+          coverage: none
+      - name: Load the demo store
+        run: |
+          if [ "${{ matrix.database }}" = Postgres ]; then
+            curl -fsSL --retry 3 "$STORE/postgres.dump" -o /tmp/postgres.dump
+            docker exec -i "${{ job.services.postgres.id }}" pg_restore -U magento --no-owner -d magento < /tmp/postgres.dump
+          else
+            curl -fsSL --retry 3 "$STORE/mysql.sql.gz" -o /tmp/mysql.sql.gz
+            mysql="docker exec -i ${{ job.services.mysql.id }} mysql -uroot -pmagento"
+            $mysql -e "SET GLOBAL log_bin_trust_function_creators = 1"
+            gunzip -c /tmp/mysql.sql.gz | $mysql magento
+          fi
+
+      - name: Install Magento with the module
+        working-directory: magento
+        env:
+          COMPOSER_AUTH: '{"github-oauth": {"github.com": "${{ github.token }}"}}'
+        run: |
+          # the same way as everybody installs it
+          composer config repositories.mage path ../mage
+          composer require --no-interaction --no-progress "mage/mage:@dev" psy/psysh
+          engine=postgresql; port=5432; search=postgres
+          if [ "${{ matrix.database }}" = MySQL ]; then
+            engine=innodb; port=3306; search=none
+            sed -i '/name="allowMysql"/s/false/true/' app/etc/postgento/di.xml
+          fi
+          cat > app/etc/env.php <<PHP
+          <?php
+          return [
+              'backend' => ['frontName' => 'admin'],
+              'crypt' => ['key' => '0123456789abcdef0123456789abcdef'],
+              'db' => ['table_prefix' => '', 'connection' => ['default' => [
+                  'host' => '127.0.0.1:$port', 'dbname' => 'magento', 'username' => 'magento', 'password' => 'magento',
+                  'model' => 'mysql4', 'engine' => '$engine', 'active' => '1',
+              ]]],
+              'resource' => ['default_setup' => ['connection' => 'default']],
+              'MAGE_MODE' => 'developer',
+              // the setup must not look for a search server
+              'system' => ['default' => ['catalog' => ['search' => ['engine' => '$search']]]],
+              'session' => ['save' => 'files'],
+              'install' => ['date' => 'Mon, 28 Dec 2026 00:00:00 +0000'],
+              'directories' => ['document_root_is_pub' => true],
+          ];
+          PHP
+          bin/magento module:enable --all
+          bin/magento setup:upgrade
+          bin/magento config:set web/unsecure/base_url "$SHOP_URL"
+          bin/magento config:set web/secure/base_url "$SHOP_URL"
+          bin/magento config:set web/seo/use_rewrites 1
+
+      - name: Tests
+        working-directory: magento
+        run: vendor/bin/phpunit -c vendor/mage/mage/phpunit.xml.dist --fail-on-skipped
+
+      - name: Compile as a real shop does and test again
+        working-directory: magento
+        run: |
+          bin/magento setup:di:compile
+          bin/magento deploy:mode:set production --skip-compilation
+          bin/magento cache:flush
+          vendor/bin/phpunit -c vendor/mage/mage/phpunit.xml.dist --fail-on-skipped
+
+      - name: Logs
+        if: failure()
+        run: tail -n 30 magento/var/log/*.log | cut -c1-600 || true

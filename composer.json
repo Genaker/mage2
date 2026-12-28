@@ -1,32 +1,26 @@
 {
     "name": "mage/mage",
-    "description": "Fix of the Magento 2 DI and Object Manager issue. Make Magento great again!",
+    "description": "Magento 2 with a simple, Laravel-like API: Mage::products()->where(...)->get(), carts, orders, cache, query builder",
     "type": "magento2-module",
     "license": "GPL-3.0",
     "minimum-stability": "stable",
     "require": {
-        "symfony/var-dumper": ">=6.0",
-        "kint-php/kint": ">5.0", 
-        "illuminate/database": "^v8.0 || ^v9.0 || ^v10.0",
-        "illuminate/events": "^v8.0 || ^v9.0 || ^v10.0",
-        "illuminate/filesystem": "^v8.0 || ^v9.0 || ^v10.0",
-        "illuminate/routing": "^v8.0 || ^v9.0 || ^v10.0",
-        "illuminate/view": "^v8.0 || ^v9.0 || ^v10.0",
-        "psy/psysh": "^0.12.0"
+        "php": "^8.1",
+        "illuminate/database": "^10.0 || ^11.0 || ^12.0",
+        "symfony/var-dumper": ">=6.0"
     },
     "autoload": {
         "files": [
-            "registration.php",
-            "Mage.php"
+            "registration.php"
         ],
         "psr-4": {
             "Mage\\": ""
-        }
+        },
+        "exclude-from-classmap": [
+            "Test/"
+        ]
     },
-    "scripts": {
-        "post-update-cmd": "pwd && cp -n vendor/bin/psysh ./bin/ &&  cp -n vendor/mage/mage/.psysh.php .",
-        "post-install-cmd": "@post-update-cmd",
-        "post-package-update": ["Mage\\Mage\\Core\\Setup::setup"],
-        "post-package-install": ["Mage\\Mage\\Core\\Setup::setup"]
+    "suggest": {
+        "psy/psysh": "For the command bin/magento tinker"
     }
 }
