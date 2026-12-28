@@ -10,6 +10,7 @@ use Mage\Customer\Customer;
 use Mage\Customer\Group;
 use Mage\Order\Order;
 use Mage\Product\Product;
+use Mage\Report\Report;
 use Mage\Url\Redirect;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
@@ -120,6 +121,24 @@ class MoreTest extends ShopTestCase
     {
         $this->expectException(NoSuchEntityException::class);
         Product::createGrouped(['sku' => 'test-set', 'name' => 'Test set'], ['nothing' => 1]);
+    }
+
+    // ---------------------------------------------------------------- reports
+
+    public function testReports(): void
+    {
+        $before = Report::sales()->keyBy('period')->get(Mage::now()->format('Y-m-d'));
+        $order = $this->order(static fn (Cart $cart) => $cart->add(self::SIMPLE, 3));
+        $today = Report::sales()->last();
+        self::assertSame(Mage::now()->format('Y-m-d'), $today['period']);
+        self::assertSame(($before['orders'] ?? 0) + 1, $today['orders']);
+        self::assertEqualsWithDelta(($before['total'] ?? 0) + (float)$order->getBaseGrandTotal(), $today['total'], 0.001);
+        self::assertGreaterThanOrEqual(3, Report::bestsellers(limit: 1000)->firstWhere('sku', self::SIMPLE)['qty']);
+        self::assertSame(1, Report::customers(limit: 1000)->firstWhere('email', 'more@example.com')['orders']);
+        Product::create(['sku' => 'test-last', 'name' => 'Last', 'price' => 10, 'qty' => 1]);
+        self::assertSame(1.0, Report::lowStock(1, 5000)->get('test-last'));
+        Cart::create()->add(self::SIMPLE)->email('more@example.com')->save();
+        self::assertNull(Report::abandonedCarts(limit: 1000)->firstWhere('email', 'more@example.com'));
     }
 
     // ---------------------------------------------------------------- redirects

@@ -106,6 +106,18 @@ Review::approve($id);
 Review::of('cup')->latest()->get();
 ```
 
+Sets, bundles and options that a customer fills in:
+
+```php
+Product::createGrouped(['sku' => 'set', 'name' => 'Set'], ['cup' => 2, 'plate' => 1]);
+Product::createBundle(['sku' => 'kit', 'name' => 'Kit'], ['Ball' => ['ball-s', 'ball-m'], 'Strap' => ['strap' => 2]]);
+Product::addOption('cup', 'Text on the cup', price: 5, maxLength: 20);
+Product::addOption('cup', 'Paper', values: ['Simple' => 0, 'Gift' => 3], required: true);
+
+Mage::cart()->add('kit', 1, ['Ball' => 'ball-m', 'Strap' => 'strap']);
+Mage::cart()->add('cup', 1, ['Text on the cup' => 'Anna', 'Paper' => 'Gift']);
+```
+
 ## Categories
 
 ```php
@@ -219,6 +231,20 @@ Order::comment('000000012', 'Call before the delivery', visible: true);
 `refund()` only writes the refund down. `online: true` gives the money back through the payment method.
 The customer gets an e-mail only with `notify: true`.
 
+The same products once more, in a new cart with the options, the customer and the addresses of the order:
+
+```php
+Order::reorder('000000012')->shipping('flatrate_flatrate')->payment('checkmo')->order();
+```
+
+Its documents, or the ones of all orders:
+
+```php
+Order::invoices('000000012')->get();
+Order::shipments()->where('created_at', '>', '2026-12-01')->get();
+Order::creditmemos()->count();
+```
+
 ## Coupons
 
 ```php
@@ -230,6 +256,35 @@ Coupon::create('FREE', freeShipping: true);
 Coupon::find('SALE10')?->getTimesUsed();
 Coupon::delete('SALE10');
 ```
+
+## Price rules
+
+A sale in the catalog, before the product is in the cart:
+
+```php
+use Mage\PriceRule\PriceRule;
+
+PriceRule::create('Bags -20%', percent: 20, categories: [4], to: '2027-01-31');
+PriceRule::create('Two bags', price: 25, skus: ['24-MB01', '24-MB04'], groups: [2]);
+PriceRule::disable('Bags -20%');
+PriceRule::delete('Bags -20%');
+PriceRule::apply();   // counts the prices now; without it Magento does it itself, by cron if the index is "by schedule"
+```
+
+## Reports
+
+```php
+use Mage\Report\Report;
+
+Report::sales('2026-12-01', '2026-12-31');      // every day: orders, items, total, refunded, average
+Report::sales('2026-01-01', by: 'month');
+Report::bestsellers(limit: 20);
+Report::customers();                            // who paid the most
+Report::abandonedCarts(hours: 24);
+Report::lowStock(5);                            // ['24-MB01' => 2.0, ...]
+```
+
+The last 30 days if there are no dates. The numbers come from the orders themselves, without "Refresh Statistics".
 
 ## Customers and orders
 
@@ -255,6 +310,21 @@ Customer::subscribe('anna@example.com');            // newsletter; also unsubscr
 
 Mage::customer('anna@example.com');                 // by e-mail or ID
 Mage::order('000000012');                           // by number (text) or ID (number)
+```
+
+Groups of customers and people who work in the admin panel:
+
+```php
+use Mage\Admin\Admin;
+use Mage\Customer\Group;
+
+Group::create('VIP');
+Group::add('VIP', 'anna@example.com');
+
+Admin::create('anna', 'anna@example.com', 'Strong-pass-1', 'Anna', 'Bond', role: 'Administrators');
+Admin::setPassword('anna', 'Strong-pass-2');
+Admin::disable('anna');
+Admin::roles();
 ```
 
 ## Database
@@ -363,6 +433,23 @@ return Mage::redirect('checkout/cart');
 Mage::message('Saved');                             // or 'error' and others as the second parameter
 Mage::session()->put('color', 'red');
 Mage::session('color');
+```
+
+## Redirects, maintenance, cron
+
+```php
+use Mage\Url\Redirect;
+
+Redirect::create('old-bag.html', 'new-bag.html');              // 301, for all stores
+Redirect::create('sale', 'https://example.com/', 302, 'default');
+Redirect::find('old-bag.html');
+Redirect::delete('old-bag.html');
+
+Mage::maintenance(true, ['203.0.113.5']);   // closed for all except this address
+Mage::maintenance(false);
+Mage::cronJobs();                           // code => group, schedule, class
+Mage::runCron('sales_clean_quotes');        // one job, now
+Mage::hasModule('Magento_Catalog');
 ```
 
 ## Settings, cache, log and the rest
