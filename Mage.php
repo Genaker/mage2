@@ -6,11 +6,14 @@ use Illuminate\Database\Query\Builder;
 use Mage\Cache\Cache;
 use Mage\Cart\Cart;
 use Mage\Category\Category;
+use Mage\Cms\Block;
+use Mage\Cms\Page;
 use Mage\Config\Config;
 use Mage\Customer\Customer;
 use Mage\DB\DB2;
 use Mage\Order\Order;
 use Mage\Product\Product;
+use Mage\Product\ProductQuery;
 use Mage\Support\Query;
 use Magento\Framework\App\Bootstrap;
 use Magento\Framework\App\ObjectManager;
@@ -33,6 +36,7 @@ class Mage
     use \Mage\Logger\Log;
     use \Mage\Core\Registry;
     use \Mage\Debug\Dump;
+    use \Mage\Core\System;
 
     // ---------------------------------------------------------------- the shop
 
@@ -47,7 +51,7 @@ class Mage
     /**
      * Mage::products()->where('price', '>', 50)->orderBy('name')->limit(10)->get()
      */
-    public static function products(): Query
+    public static function products(): ProductQuery
     {
         return Product::query();
     }
@@ -76,11 +80,11 @@ class Mage
     }
 
     /**
-     * Customer by e-mail (string) or ID (integer), null when there is none
+     * Customer by e-mail (string) or ID (integer), or the one who is logged in; null when there is none
      */
-    public static function customer(int|string $id): ?\Magento\Customer\Model\Customer
+    public static function customer(int|string|null $id = null): ?\Magento\Customer\Model\Customer
     {
-        return Customer::find($id);
+        return $id === null ? Customer::current() : Customer::find($id);
     }
 
     public static function customers(): Query
@@ -94,6 +98,32 @@ class Mage
     public static function cart(int|string|null $id = null): Cart
     {
         return $id === null ? Cart::current() : Cart::find($id);
+    }
+
+    /**
+     * CMS page by its identifier (string) or ID (integer), null when there is none
+     */
+    public static function page(int|string $id): ?\Magento\Cms\Model\Page
+    {
+        return Page::find($id);
+    }
+
+    public static function pages(): Query
+    {
+        return Page::query();
+    }
+
+    /**
+     * CMS block by its identifier (string) or ID (integer), null when there is none
+     */
+    public static function block(int|string $id): ?\Magento\Cms\Model\Block
+    {
+        return Block::find($id);
+    }
+
+    public static function blocks(): Query
+    {
+        return Block::query();
     }
 
     /**

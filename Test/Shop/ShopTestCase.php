@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace Mage\Test\Shop;
 
 use Mage;
+use Magento\Catalog\Api\ProductRepositoryInterface;
+use Magento\CatalogInventory\Model\StockRegistryStorage;
 use PHPUnit\Framework\TestCase;
 
 abstract class ShopTestCase extends TestCase
@@ -28,5 +30,8 @@ abstract class ShopTestCase extends TestCase
         while (Mage::getConnection()->getTransactionLevel() > $this->level) {
             Mage::getConnection()->rollBack();
         }
+        // the database is as before, what is remembered must be too
+        Mage::get(StockRegistryStorage::class)->clean();
+        Mage::get(ProductRepositoryInterface::class)->cleanCache();
     }
 }

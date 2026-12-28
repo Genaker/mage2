@@ -162,4 +162,78 @@ class QueryTest extends ShopTestCase
         self::assertTrue(Mage::query(\Magento\Cms\Model\ResourceModel\Page\Collection::class)
             ->where('identifier', 'home')->exists());
     }
+
+    public function testAny(): void
+    {
+        $orders = Mage::orders();
+        $pending = $orders->countBy('status')['pending'];
+        self::assertSame(Mage::orders()->count(), $orders->countBy('status')->sum());
+        self::assertSame(
+            $pending + Mage::orders()->where('status', '!=', 'pending')->where('grand_total', '>', 30)->count(),
+            Mage::orders()->whereAny(['status' => 'pending'], ['grand_total', '>', 30])->count()
+        );
+        $query = Mage::products()->whereAny(['sku', '24-MB01'], ['name', 'like', 'Chaz Kangeroo Hoodie'], ['sku', 'in', []]);
+        self::assertEqualsCanonicalizing(['24-MB01', 'MH01'], $query->pluck('sku')->all());
+        self::assertSame(1, $query->where('type_id', 'simple')->count(), 'the next condition is still AND');
+        // a product without the attribute is found by the other condition
+        self::assertSame(1, Mage::products()->whereAny(['special_price', '>', 100000], ['sku', '24-MB01'])->count());
+        self::assertSame(0, Mage::products()->whereAny(['sku', 'in', []])->count());
+        self::assertSame(Mage::products()->count(), Mage::products()->whereAny(['sku', 'not in', []], ['sku', 'x'])->count());
+        self::assertSame(Mage::products()->count(), Mage::products()->where('sku', 'not in', [])->count());
+    }
+
+    public function testOneResult(): void
+    {
+        self::assertSame('MH01', Mage::products()->where('sku', 'MH01')->sole()->getSku());
+        self::assertSame('MH01', Mage::products()->firstWhere('sku', 'MH01')->getSku());
+        self::assertSame('Chaz Kangeroo Hoodie', Mage::products()->where('sku', 'MH01')->value('name'));
+        self::assertNull(Mage::products()->where('sku', 'nothing')->value('name'));
+        self::assertTrue(Mage::products()->where('sku', 'nothing')->doesntExist());
+        $this->expectException(\LogicException::class);
+        Mage::products()->sole();
+    }
+
+    public function testPages(): void
+    {
+        $all = Mage::orders()->oldest('entity_id')->ids()->all();
+        $page = Mage::orders()->oldest('entity_id')->paginate(25, 3);
+        self::assertSame([count($all), 3, 3], [$page->total, $page->last, $page->current]);
+        self::assertSame(array_slice($all, 50, 25), $page->items->map(static fn ($order) => $order->getData('entity_id'))->all());
+        self::assertFalse($page->hasMore());
+        self::assertCount(0, Mage::orders()->paginate(25, 9));
+        self::assertTrue(Mage::orders()->paginate(25)->hasMore());
+    }
+
+    public function testDaysOfTheShop(): void
+    {
+        $id = (int)Mage::orders()->first()->getId();
+        $noon = Mage::now()->subDays(400)->startOfDay();
+        $set = static fn ($time) => Mage::table('sales_order')->where('entity_id', $id)
+            ->update(['created_at' => $time->copy()->utc()->format('Y-m-d H:i:s')]);
+        $found = static fn (...$days) => Mage::orders()->whereDate('created_at', ...$days)->where('entity_id', $id)->exists();
+        foreach ([$noon, $noon->copy()->endOfDay()] as $time) {
+            $set($time);
+            self::assertTrue($found($noon->format('Y-m-d')));
+            self::assertTrue($found($noon));
+            self::assertFalse($found($noon->copy()->addDay()->format('Y-m-d')));
+            self::assertFalse($found($noon->copy()->subDay()->format('Y-m-d')));
+            self::assertTrue($found($noon->copy()->subDays(5)->format('Y-m-d'), $noon->format('Y-m-d')));
+        }
+    }
+
+    public function testUpdateAndDeleteWhatIsFound(): void
+    {
+        $ids = Mage::orders()->oldest('entity_id')->limit(3)->ids();
+        $query = Mage::orders()->whereIn('entity_id', $ids);
+        self::assertSame(3, $query->update(['customer_note' => 'mage']));
+        self::assertSame(3, Mage::orders()->where('customer_note', 'mage')->count());
+        self::assertSame(2, Mage::orders()->where('customer_note', 'mage')->oldest('entity_id')->limit(2)->delete());
+        self::assertSame([$ids->last()], Mage::orders()->where('customer_note', 'mage')->ids()->all());
+    }
+
+    public function testRandomOrderAndUnless(): void
+    {
+        self::assertCount(5, Mage::products()->inRandomOrder()->limit(5)->get());
+        self::assertSame(1, Mage::products()->unless(false, static fn ($query) => $query->where('sku', 'MH01'))->count());
+    }
 }

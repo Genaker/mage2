@@ -18,13 +18,16 @@ env:
   SHOP_URL: http://127.0.0.1:8080/
 jobs:
   shop:
-    name: ${{ matrix.database }}
+    name: ${{ matrix.database }}, Laravel ${{ matrix.laravel }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         database: [MySQL, Postgres]
+        laravel: [13]
+        include:
+          - { database: Postgres, laravel: 12 }
     services:
       postgres:
         image: postgres:18
@@ -67,7 +70,9 @@ jobs:
         run: |
           # the same way as everybody installs it
           composer config repositories.mage path ../mage
-          composer require --no-interaction --no-progress "mage/mage:@dev" psy/psysh
+          composer require --no-interaction --no-progress -W "mage/mage:@dev" psy/psysh \
+            "illuminate/database:^${{ matrix.laravel }}" "illuminate/http:^${{ matrix.laravel }}"
+          composer show illuminate/database | grep versions
           engine=postgresql; port=5432; search=postgres
           if [ "${{ matrix.database }}" = MySQL ]; then
             engine=innodb; port=3306; search=none

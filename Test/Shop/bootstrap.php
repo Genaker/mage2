@@ -6,3 +6,7 @@ if (!is_file($root . '/app/bootstrap.php')) {
 }
 require_once $root . '/app/bootstrap.php';
 Mage::boot('frontend');
+// the tests never send an e-mail
+Mage::getObjectManager()->configure(['preferences' => [
+    \Magento\Framework\Mail\TransportInterface::class => \Mage\Test\Shop\FakeTransport::class,
+]]);

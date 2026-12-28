@@ -51,7 +51,10 @@ class Config
         self::reload();
     }
 
-    private static function reload(): void
+    /**
+     * Reads the settings again, after a change in the database
+     */
+    public static function reload(): void
     {
         \Mage::get(TypeListInterface::class)->cleanType(ConfigCache::TYPE_IDENTIFIER);
         \Mage::get(ReinitableConfigInterface::class)->reinit();

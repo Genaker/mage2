@@ -23,7 +23,8 @@ bin/magento module:enable Mage_Mage
 bin/magento setup:upgrade
 ```
 
-PHP 8.1 or newer, MySQL, MariaDB or PostgreSQL. In a class with a namespace write `\Mage::` or `use Mage;`.
+PHP 8.1 or newer, MySQL, MariaDB or PostgreSQL. Laravel's packages can be from 10 to 13 and the tests run with
+12 and 13; Composer takes the newest one that fits your Magento (Laravel 13 needs PHP 8.3). In a class with a namespace write `\Mage::` or `use Mage;`.
 
 ## Products
 
@@ -39,6 +40,58 @@ Product::update('cup', ['price' => 6]);     // only this attribute, without savi
 Product::setStock('cup', 25);
 Product::stock('cup');                      // 25.0
 Product::delete('cup');
+```
+
+Pictures, prices, categories and other products on the page:
+
+```php
+Product::addImage('cup', '/tmp/cup.jpg');               // the main picture; with [] one more for the gallery
+Product::images('cup');                                 // their addresses
+Product::specialPrice('cup', 4.5, to: '2027-01-31');    // null takes it away
+Product::tierPrices('cup', [10 => 4, 50 => 3.5]);       // cheaper from 10 and from 50 pieces
+Product::setCategories('cup', [3, 5]);
+Product::link('cup', ['plate', 'spoon'], 'upsell');     // or related, crosssell
+```
+
+A product with options, made from simple ones:
+
+```php
+use Mage\Attribute\Attribute;
+
+Attribute::create('material', 'select', 'Material', ['Wood', 'Steel']);
+Attribute::addOption('material', 'Glass');              // gives its ID, also when it is there already
+Attribute::optionId('material', 'Wood');
+Attribute::options('material');                         // [ID => name]
+
+Product::createConfigurable(['sku' => 'cups', 'name' => 'Cups'], ['material'], ['cup-wood', 'cup-glass']);
+Product::options('cups');                               // ['material' => ['Wood', 'Glass']]
+Product::children('cups');
+```
+
+Reviews:
+
+```php
+use Mage\Review\Review;
+
+Review::create('cup', ['nickname' => 'Anna', 'title' => 'Good', 'detail' => 'I like it', 'stars' => 5]);
+Review::approve($id);
+Review::of('cup')->latest()->get();
+```
+
+## Categories
+
+```php
+use Mage\Category\Category;
+
+$cups = Category::create(['name' => 'Cups', 'parent_id' => 3]);
+Category::update($id, ['name' => 'Big cups']);
+Category::move($id, $newParentId);
+Category::delete($id);
+Category::tree();                                       // the whole menu: id, name, active, children
+
+Category::addProducts($id, ['cup', 'plate']);
+Category::removeProducts($id, 'cup');
+Category::products($id)->forSale()->get();
 ```
 
 ## Queries
@@ -66,10 +119,26 @@ foreach (Mage::orders()->lazy() as $order) {        // a million orders, only a 
 
 | | |
 |---|---|
-| Conditions | `where` `whereNot` `whereIn` `whereNotIn` `whereNull` `whereNotNull` `whereBetween` `whereLike` `when` |
-| Order and parts | `select` `orderBy` `orderByDesc` `latest` `oldest` `limit` `offset` `forPage` |
-| Results | `get` `first` `firstOrFail` `find` `pluck` `ids` `count` `exists` `sum` `avg` `min` `max` |
+| Conditions | `where` `whereNot` `whereIn` `whereNotIn` `whereNull` `whereNotNull` `whereBetween` `whereLike` `whereDate` `whereAny` `when` `unless` |
+| Only for products | `forSale` `enabled` `inStock` `whereCategory` `search` `store` |
+| Order and parts | `select` `orderBy` `orderByDesc` `latest` `oldest` `inRandomOrder` `limit` `offset` `forPage` |
+| Results | `get` `first` `firstOrFail` `firstWhere` `sole` `find` `value` `pluck` `ids` `count` `countBy` `exists` `doesntExist` `sum` `avg` `min` `max` `paginate` |
 | Big lists | `lazy` `chunk` `each` |
+| Changes | `update` `delete` |
+| To look inside | `toSql` `dump` `dd` |
+
+```php
+Mage::orders()->whereAny(['status' => 'pending'], ['grand_total', '>', 100])->get();    // OR
+Mage::orders()->whereDate('created_at', '2026-12-28')->sum('grand_total');              // a day in the time zone of the shop
+Mage::orders()->countBy('status');                                                      // ['pending' => 5, 'complete' => 12]
+Mage::products()->forSale()->search('blue cup')->paginate(20);                          // ->items, ->total, ->last
+
+Mage::products()->whereCategory(5)->update(['price' => 9]);     // gives how many
+Mage::pages()->where('is_active', 0)->delete();
+```
+
+**`update()` and `delete()` change everything that is found**, like in Laravel. Without conditions it is the whole table.
+There is no `orWhere()`, use `whereAny()`.
 
 Other methods go to Magento's collection: `Mage::products()->addCategoriesFilter(['eq' => 3])->get()`.
 Products that are switched off or not in stock are in the list too, add a condition when you do not want them.
@@ -97,7 +166,42 @@ $order->getIncrementId();
 Mistakes are explained: `The product MH01 has no color "Pink". Possible: Black, Gray, Orange`.
 
 Also: `update('24-MB01', 3)`, `remove('24-MB01')`, `clear()`, `coupon('SALE')`, `items()`, `has()`, `count()`, `subtotal()`,
-`total()`, `shippingMethods()`, `quote()` for Magento's own object.
+`discount()`, `tax()`, `shippingPrice()`, `total()`, `shippingMethods()`, `paymentMethods()`, `delete()`, `quote()` for Magento's
+own object.
+
+## After the order
+
+```php
+use Mage\Order\Order;
+
+Order::invoice('000000012');                                    // everything, and takes the money
+Order::ship('000000012', tracking: '1Z999', carrier: 'ups');
+Order::refund('000000012');
+
+Order::invoice('000000012', ['cup' => 1]);                      // only a part: SKU => quantity
+Order::ship('000000012', ['cup' => 1]);
+Order::refund('000000012', ['cup' => 1], shipping: 0, restock: true);
+
+Order::cancel('000000012');
+Order::hold('000000012');
+Order::unhold('000000012');
+Order::comment('000000012', 'Call before the delivery', visible: true);
+```
+
+`refund()` only writes the refund down. `online: true` gives the money back through the payment method.
+The customer gets an e-mail only with `notify: true`.
+
+## Coupons
+
+```php
+use Mage\Coupon\Coupon;
+
+Coupon::create('SALE10', percent: 10);
+Coupon::create('MINUS5', amount: 5, minimum: 50, to: '2027-01-31', usesPerCustomer: 1);
+Coupon::create('FREE', freeShipping: true);
+Coupon::find('SALE10')?->getTimesUsed();
+Coupon::delete('SALE10');
+```
 
 ## Customers and orders
 
@@ -105,6 +209,22 @@ Also: `update('24-MB01', 3)`, `remove('24-MB01')`, `clear()`, `coupon('SALE')`, 
 use Mage\Customer\Customer;
 
 Customer::create(['firstname' => 'Anna', 'lastname' => 'Bond', 'email' => 'anna@example.com'], 'Strong-pass-1');
+Customer::update('anna@example.com', ['lastname' => 'Lee', 'group_id' => 2]);
+Customer::setPassword('anna@example.com', 'New-pass-2');
+Customer::addAddress('anna@example.com', ['street' => '1 Main street', 'city' => 'Austin', 'region' => 'TX',
+    'postcode' => '78701', 'country_id' => 'US', 'telephone' => '5125550100']);
+Customer::addresses('anna@example.com');
+Customer::groups();                                 // [1 => 'General', ...]
+Customer::delete('anna@example.com');
+
+Customer::attempt($email, $password);               // logs in when the password is right
+Customer::login('anna@example.com');                // without a password
+Customer::logout();
+Mage::customer();                                   // who is logged in, or null
+
+Customer::subscribe('anna@example.com');            // newsletter; also unsubscribe() and isSubscribed()
+\Mage\Wishlist\Wishlist::of('anna@example.com')->add('cup')->items();
+
 Mage::customer('anna@example.com');                 // by e-mail or ID
 Mage::order('000000012');                           // by number (text) or ID (number)
 ```
@@ -134,6 +254,60 @@ Subscriber::where('subscriber_status', 1)->count();
 There is no second connection: Laravel and Magento share one, so they also share their transactions.
 `Mage::getConnection()` is Magento's own adapter.
 
+## Pages and blocks
+
+```php
+use Mage\Cms\{Block, Page};
+
+Page::create(['identifier' => 'about-us', 'title' => 'About us', 'content' => '<p>Hello</p>']);
+Page::update('about-us', ['title' => 'Who we are']);
+Block::html('footer_links');                        // as visitors see it, with widgets and variables
+Mage::page('about-us');
+Mage::blocks()->where('is_active', 1)->get();
+```
+
+## E-mail, files, HTTP
+
+```php
+Mage::mail('anna@example.com')->subject('Hello')->html('<b>Hello</b>')->attach('/tmp/price.pdf')->send();
+Mage::mail('anna@example.com')->template('my_template', ['name' => 'Anna'])->send();
+
+Mage::files('media')->put('my/a.txt', 'text');      // also get, append, exists, delete, copy, move, list, path, url
+Mage::toCsv('/tmp/orders.csv', Mage::orders()->lazy(), ['increment_id', 'grand_total']);
+foreach (Mage::csv('/tmp/prices.csv') as $row) {    // line by line, a file of any size
+    Product::update($row['sku'], ['price' => $row['price']]);
+}
+
+Mage::http()->withToken($token)->post('https://api.example.com/orders', ['id' => 5])->json();
+```
+
+`Mage::http()` is [Laravel's client](https://laravel.com/docs/http-client), install it with `composer require illuminate/http`.
+
+## Stores, queues, indexes
+
+```php
+Mage::asStore('german', fn () => Mage::view('My_Module::mail.phtml', ['name' => 'Anna']));  // its language and prices
+Mage::asArea('adminhtml', fn () => ...);
+Mage::stores();
+Mage::websites();
+
+Mage::queue('my.topic', $data);
+Mage::lock('import', fn () => runImport());         // never twice at the same time, on all servers
+Mage::reindex('catalog_product_price', [1, 2]);     // or everything: Mage::reindex()
+Mage::cleanCache('config', 'full_page');
+Mage::command('indexer:status');                    // bin/magento, gives what it printed
+```
+
+In a controller:
+
+```php
+return Mage::json(['ok' => true]);
+return Mage::redirect('checkout/cart');
+Mage::message('Saved');                             // or 'error' and others as the second parameter
+Mage::session()->put('color', 'red');
+Mage::session('color');
+```
+
 ## Settings, cache, log and the rest
 
 ```php
@@ -148,6 +322,10 @@ Mage::cache()->flush('my_tag');
 Mage::log('text');                                  // var/log/mage-log.log
 Mage::log($product, 'import.log');                  // any value, any file in var/log
 Mage::error('Payment failed', ['order' => 5]);
+
+Mage::price(5);                                     // $5.00
+Mage::now()->subDays(7);                            // time of the shop, Carbon
+Mage::encrypt('secret');                            // and decrypt(), with the key of the shop
 
 Mage::request('id');
 Mage::url('customer/account');

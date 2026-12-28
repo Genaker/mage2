@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Mage\Product;
 
-use Mage\Support\Query;
+use Mage\Support\Shop;
 use Magento\Catalog\Api\ProductRepositoryInterface;
 use Magento\Catalog\Model\Product as ProductModel;
 use Magento\Catalog\Model\Product\Action;
@@ -21,19 +21,21 @@ use Magento\Store\Model\StoreManagerInterface;
  */
 class Product
 {
-    public static function query(): Query
+    use Details;
+
+    public static function query(): ProductQuery
     {
         $collection = \Mage::create(Collection::class);
         // otherwise the pages of the shop leave out the products that are not in stock, and only in get(), not in count()
         $collection->setFlag('has_stock_status_filter', true);
 
-        return new Query($collection);
+        return new ProductQuery($collection);
     }
 
     /**
      * Product::where('price', '>', 50)->get()
      */
-    public static function where(string|array $field, mixed ...$condition): Query
+    public static function where(string|array $field, mixed ...$condition): ProductQuery
     {
         return self::query()->where($field, ...$condition);
     }
@@ -62,14 +64,7 @@ class Product
     public static function create(array $data): ProductModel
     {
         $product = \Mage::get(ProductFactory::class)->create();
-        $product->setData($data + [
-            'type_id' => Type::TYPE_SIMPLE,
-            'attribute_set_id' => $product->getDefaultAttributeSetId(),
-            'status' => Status::STATUS_ENABLED,
-            'visibility' => Visibility::VISIBILITY_BOTH,
-            'website_ids' => array_keys(\Mage::get(StoreManagerInterface::class)->getWebsites()),
-            'store_id' => 0,
-        ]);
+        $product->setData(self::defaults($data, Type::TYPE_SIMPLE));
         if (isset($data['qty'])) {
             $product->setStockData(['qty' => $data['qty'], 'is_in_stock' => $data['qty'] > 0]);
         }
@@ -85,8 +80,29 @@ class Product
      */
     public static function update(int|string|array $ids, array $attributes, int $storeId = 0): void
     {
+        $ids = self::toIds($ids);
+        if ($ids) {
+            \Mage::get(Action::class)->updateAttributes($ids, $attributes, $storeId);
+            // otherwise find() gives the product as it was before
+            \Mage::get(ProductRepositoryInterface::class)->cleanCache();
+        }
+    }
+
+    public static function delete(int|string $id): void
+    {
+        $product = self::findOrFail($id);
+        Shop::secure(static fn () => \Mage::get(ProductRepositoryInterface::class)->delete($product));
+    }
+
+    /**
+     * IDs of a mixed list of SKUs (texts) and IDs (integers)
+     *
+     * @return int[]
+     */
+    public static function toIds(int|string|array $products): array
+    {
         $found = [];
-        $skus = array_filter((array)$ids, 'is_string');
+        $skus = array_values(array_filter((array)$products, 'is_string'));
         if ($skus) {
             $found = \Mage::get(\Magento\Catalog\Model\ResourceModel\Product::class)->getProductsIdsBySkus($skus);
             // the database does not look at the case of the letters
@@ -95,23 +111,8 @@ class Product
                 throw new NoSuchEntityException(__('There is no product with the SKU %1', implode(', ', $missing)));
             }
         }
-        $ids = array_merge(array_values($found), array_filter((array)$ids, 'is_int'));
-        if ($ids) {
-            \Mage::get(Action::class)->updateAttributes(array_map('intval', $ids), $attributes, $storeId);
-            // otherwise find() gives the product as it was before
-            \Mage::get(ProductRepositoryInterface::class)->cleanCache();
-        }
-    }
 
-    public static function delete(int|string $id): void
-    {
-        \Mage::get(\Magento\Framework\Registry::class)->unregister('isSecureArea');
-        \Mage::get(\Magento\Framework\Registry::class)->register('isSecureArea', true);
-        try {
-            \Mage::get(ProductRepositoryInterface::class)->delete(self::findOrFail($id));
-        } finally {
-            \Mage::get(\Magento\Framework\Registry::class)->unregister('isSecureArea');
-        }
+        return array_map('intval', array_merge(array_values($found), array_values(array_filter((array)$products, 'is_int'))));
     }
 
     /**
@@ -128,6 +129,18 @@ class Product
         $item = $stock->getStockItemBySku($sku);
         $item->setQty($qty)->setIsInStock($qty > 0);
         $stock->updateStockItemBySku($sku, $item);
+    }
+
+    private static function defaults(array $data, string $type): array
+    {
+        return $data + [
+            'type_id' => $type,
+            'attribute_set_id' => \Mage::get(ProductFactory::class)->create()->getDefaultAttributeSetId(),
+            'status' => Status::STATUS_ENABLED,
+            'visibility' => Visibility::VISIBILITY_BOTH,
+            'website_ids' => array_keys(\Mage::get(StoreManagerInterface::class)->getWebsites()),
+            'store_id' => 0,
+        ];
     }
 
     // ---------------------------------------------------------------- names of version 2

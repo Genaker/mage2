@@ -9,11 +9,11 @@ use Magento\Checkout\Model\Session as CheckoutSession;
 use Magento\ConfigurableProduct\Model\Product\Type\Configurable;
 use Magento\Customer\Api\CustomerRepositoryInterface;
 use Magento\Customer\Api\Data\GroupInterface;
-use Magento\Directory\Model\RegionFactory;
 use Magento\Framework\DataObject;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Quote\Api\CartRepositoryInterface;
+use Magento\Quote\Api\PaymentMethodManagementInterface;
 use Magento\Quote\Model\MaskedQuoteIdToQuoteIdInterface;
 use Magento\Quote\Model\Quote;
 use Magento\Quote\Model\Quote\Item;
@@ -21,6 +21,7 @@ use Magento\Quote\Model\QuoteFactory;
 use Magento\Quote\Model\QuoteManagement;
 use Magento\Sales\Model\Order;
 use Mage\Product\Product;
+use Mage\Support\Shop;
 
 /**
  * A cart, from the first product to the order:
@@ -91,7 +92,7 @@ class Cart
             throw new LocalizedException(__($result));
         }
 
-        return $this->save();
+        return $this->changed();
     }
 
     /**
@@ -104,21 +105,21 @@ class Cart
         }
         $this->item($sku)->setQty($qty);
 
-        return $this->save();
+        return $this->changed();
     }
 
     public function remove(string $sku): self
     {
         $this->quote->deleteItem($this->item($sku));
 
-        return $this->save();
+        return $this->changed();
     }
 
     public function clear(): self
     {
         $this->quote->removeAllItems();
 
-        return $this->save();
+        return $this->changed();
     }
 
     /**
@@ -158,12 +159,30 @@ class Cart
     }
 
     /**
+     * How much the coupon and the price rules take off
+     */
+    public function discount(): float
+    {
+        return round((float)$this->quote->getSubtotal() - (float)$this->quote->getSubtotalWithDiscount(), 4);
+    }
+
+    public function tax(): float
+    {
+        return (float)$this->totalsAddress()->getTaxAmount();
+    }
+
+    public function shippingPrice(): float
+    {
+        return (float)$this->totalsAddress()->getShippingAmount();
+    }
+
+    /**
      * null removes the coupon
      */
     public function coupon(?string $code): self
     {
         $this->quote->setCouponCode((string)$code);
-        $this->save();
+        $this->changed();
         if ($code !== null && strcasecmp((string)$this->quote->getCouponCode(), $code) !== 0) {
             throw new LocalizedException(__('The coupon "%1" is not valid for this cart', $code));
         }
@@ -246,7 +265,19 @@ class Cart
         }
         $this->quote->getShippingAddress()->setShippingMethod($method);
 
-        return $this->save();
+        // a coupon can make only the chosen delivery free
+        return $this->changed();
+    }
+
+    /**
+     * @return Collection code => name, for this cart
+     */
+    public function paymentMethods(): Collection
+    {
+        $this->collectTotals();
+
+        return (new Collection(\Mage::get(PaymentMethodManagementInterface::class)->getList((int)$this->save()->id())))
+            ->mapWithKeys(static fn ($method) => [$method->getCode() => (string)$method->getTitle()]);
     }
 
     /**
@@ -302,6 +333,14 @@ class Cart
         }
 
         return $this;
+    }
+
+    public function delete(): void
+    {
+        $this->quote->delete();
+        if ($this->isOfVisitor) {
+            \Mage::get(CheckoutSession::class)->clearQuote();
+        }
     }
 
     public function id(): ?int
@@ -373,6 +412,21 @@ class Cart
         $this->quote->setTotalsCollectedFlag(false)->collectTotals();
     }
 
+    /**
+     * The delivery can have another price after a change
+     */
+    private function changed(): self
+    {
+        $this->quote->getShippingAddress()->setCollectShippingRates(true);
+
+        return $this->save();
+    }
+
+    private function totalsAddress(): Quote\Address
+    {
+        return $this->quote->isVirtual() ? $this->quote->getBillingAddress() : $this->quote->getShippingAddress();
+    }
+
     private function item(string $sku): Item
     {
         return $this->items()->first(static fn (Item $item) => $item->getSku() === $sku)
@@ -412,18 +466,6 @@ class Cart
 
     private function readAddress(array $address): array
     {
-        $address += ['country_id' => 'US', 'save_in_address_book' => 0];
-        if (isset($address['region']) && is_string($address['region']) && !isset($address['region_id'])) {
-            $regions = \Mage::get(RegionFactory::class);
-            $region = $regions->create()->loadByCode($address['region'], $address['country_id']);
-            if (!$region->getId()) {
-                $region = $regions->create()->loadByName($address['region'], $address['country_id']);
-            }
-            if ($region->getId()) {
-                $address = ['region_id' => $region->getId(), 'region' => $region->getName()] + $address;
-            }
-        }
-
-        return $address;
+        return Shop::address($address) + ['save_in_address_book' => 0];
     }
 }

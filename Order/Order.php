@@ -14,6 +14,8 @@ use Magento\Sales\Model\ResourceModel\Order\Collection;
  */
 class Order
 {
+    use Actions;
+
     public static function query(): Query
     {
         return new Query(\Mage::create(Collection::class));
