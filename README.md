@@ -252,7 +252,8 @@ Subscriber::where('subscriber_status', 1)->count();
 ```
 
 There is no second connection: Laravel and Magento share one, so they also share their transactions.
-`Mage::getConnection()` is Magento's own adapter.
+`Mage::getConnection()` is Magento's own adapter. When the connection is lost or Magento opens it again, Laravel follows.
+The models of [Laragento](https://github.com/Genaker/laragento) use the same connection after `Laragento\DB::connectMagento(BP)`.
 
 ## Pages and blocks
 

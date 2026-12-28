@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Mage\DB;
 
 use Closure;
+use Illuminate\Database\QueryException;
 use Magento\Framework\DB\Adapter\AdapterInterface;
 
 /**
@@ -19,6 +20,30 @@ trait MagentoTransactions
         $this->magento = $magento;
 
         return $this;
+    }
+
+    /** Asked every time, because Magento can close its connection and open another one */
+    public function getPdo()
+    {
+        return $this->magento->getConnection();
+    }
+
+    public function getReadPdo()
+    {
+        return $this->getPdo();
+    }
+
+    public function reconnect()
+    {
+        $this->magento->closeConnection();
+    }
+
+    /** A query is repeated on a new connection only outside a transaction, also one that Magento started */
+    protected function handleQueryException(QueryException $e, $query, $bindings, Closure $callback)
+    {
+        $this->transactions = $this->magento->getTransactionLevel();
+
+        return parent::handleQueryException($e, $query, $bindings, $callback);
     }
 
     public function beginTransaction()

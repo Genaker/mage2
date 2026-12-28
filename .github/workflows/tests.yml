@@ -70,7 +70,7 @@ jobs:
         run: |
           # the same way as everybody installs it
           composer config repositories.mage path ../mage
-          composer require --no-interaction --no-progress -W "mage/mage:@dev" psy/psysh \
+          composer require --no-interaction --no-progress -W "mage/mage:@dev" psy/psysh genaker/laragento:dev-main \
             "illuminate/database:^${{ matrix.laravel }}" "illuminate/http:^${{ matrix.laravel }}"
           composer show illuminate/database | grep versions
           engine=postgresql; port=5432; search=postgres
