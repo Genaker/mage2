@@ -6,7 +6,6 @@ namespace Mage\Cart;
 use Illuminate\Support\Collection;
 use Magento\Catalog\Model\Product as ProductModel;
 use Magento\Checkout\Model\Session as CheckoutSession;
-use Magento\ConfigurableProduct\Model\Product\Type\Configurable;
 use Magento\Customer\Api\CustomerRepositoryInterface;
 use Magento\Customer\Api\Data\GroupInterface;
 use Magento\Framework\DataObject;
@@ -31,6 +30,8 @@ use Mage\Support\Shop;
  */
 class Cart
 {
+    use Choice;
+
     private function __construct(private readonly Quote $quote, private readonly bool $isOfVisitor = false)
     {
     }
@@ -74,7 +75,9 @@ class Cart
     // ---------------------------------------------------------------- products
 
     /**
-     * add('cup', 2), or add('t-shirt', 1, ['color' => 'Red', 'size' => 'M']) for a product with options
+     * add('cup', 2), or add('t-shirt', 1, ['color' => 'Red', 'size' => 'M']) for a product with options.
+     *
+     * A bundle: ['Ball' => 'ball-m'], a grouped product: ['cup' => 2, 'plate' => 1], custom options: ['Paper' => 'Gift']
      */
     public function add(int|string|ProductModel $product, float $qty = 1, array $options = []): self
     {
@@ -83,11 +86,7 @@ class Cart
         }
         // the same product can be in the cart twice with other options, so it is never the shared object
         $product = clone $product;
-        $request = ['qty' => $qty] + $options;
-        if ($options && !isset($options['super_attribute']) && $product->getTypeId() === Configurable::TYPE_CODE) {
-            $request = ['qty' => $qty, 'super_attribute' => $this->readOptions($product, $options)];
-        }
-        $result = $this->quote->addProduct($product, new DataObject($request));
+        $result = $this->quote->addProduct($product, new DataObject($this->request($product, $qty, $options)));
         if (is_string($result)) {
             throw new LocalizedException(__($result));
         }
@@ -436,34 +435,6 @@ class Cart
     /**
      * ['color' => 'Red'] or ['color' => 49] to what Magento wants, [93 => 49]
      */
-    private function readOptions(ProductModel $product, array $options): array
-    {
-        $result = [];
-        foreach ($product->getTypeInstance()->getConfigurableAttributesAsArray($product) as $attribute) {
-            $code = $attribute['attribute_code'];
-            $wanted = $options[$code]
-                ?? throw new LocalizedException(__('Choose "%1" of the product %2', $code, $product->getSku()));
-            foreach ($attribute['values'] as $value) {
-                if ((string)$value['value_index'] === (string)$wanted
-                    || strcasecmp((string)$value['label'], (string)$wanted) === 0
-                ) {
-                    $result[$attribute['attribute_id']] = $value['value_index'];
-                }
-            }
-            if (!isset($result[$attribute['attribute_id']])) {
-                throw new LocalizedException(__(
-                    'The product %1 has no %2 "%3". Possible: %4',
-                    $product->getSku(),
-                    $code,
-                    $wanted,
-                    implode(', ', array_column($attribute['values'], 'label'))
-                ));
-            }
-        }
-
-        return $result;
-    }
-
     private function readAddress(array $address): array
     {
         return Shop::address($address) + ['save_in_address_book' => 0];

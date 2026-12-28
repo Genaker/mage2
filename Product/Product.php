@@ -22,6 +22,7 @@ use Magento\Store\Model\StoreManagerInterface;
 class Product
 {
     use Details;
+    use Types;
 
     public static function query(): ProductQuery
     {

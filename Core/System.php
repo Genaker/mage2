@@ -10,6 +10,7 @@ use Mage\Mail\Mail;
 use Mage\Session\Session;
 use Magento\Framework\App\Area;
 use Magento\Framework\App\Cache\Manager as CacheManager;
+use Magento\Framework\App\MaintenanceMode;
 use Magento\Framework\App\State;
 use Magento\Framework\Controller\ResultFactory;
 use Magento\Framework\Encryption\EncryptorInterface;
@@ -17,6 +18,7 @@ use Magento\Framework\Indexer\IndexerRegistry;
 use Magento\Framework\Lock\LockManagerInterface;
 use Magento\Framework\Message\ManagerInterface as MessageManager;
 use Magento\Framework\MessageQueue\PublisherInterface;
+use Magento\Framework\Module\ModuleListInterface;
 use Magento\Framework\Pricing\PriceCurrencyInterface;
 use Magento\Framework\Stdlib\DateTime\TimezoneInterface;
 use Magento\Framework\View\Element\Template;
@@ -270,6 +272,74 @@ trait System
         }
 
         return $process->getOutput();
+    }
+
+    // ---------------------------------------------------------------- the shop as a program
+
+    /**
+     * Mage::maintenance(true, ['203.0.113.5']) closes the shop for all except these addresses,
+     * Mage::maintenance(false) opens it, Mage::maintenance() says whether it is closed
+     */
+    public static function maintenance(?bool $on = null, array $except = []): bool
+    {
+        $mode = \Mage::get(MaintenanceMode::class);
+        if ($on !== null) {
+            if ($on && $except) {
+                $mode->setAddresses(implode(',', $except));
+            }
+            $mode->set($on);
+        }
+
+        return $mode->isOn();
+    }
+
+    /**
+     * @return Collection code => ['group', 'schedule', 'class', 'method']
+     */
+    public static function cronJobs(): Collection
+    {
+        $jobs = [];
+        foreach (\Mage::get(\Magento\Cron\Model\ConfigInterface::class)->getJobs() as $group => $list) {
+            foreach ($list as $code => $job) {
+                if (isset($job['instance'], $job['method'])) {
+                    $jobs[$code] = [
+                        'group' => $group,
+                        'schedule' => $job['schedule']
+                            ?? (isset($job['config_path']) ? \Mage::config($job['config_path']) : null),
+                        'class' => $job['instance'],
+                        'method' => $job['method'],
+                    ];
+                }
+            }
+        }
+
+        return (new Collection($jobs))->sortKeys();
+    }
+
+    /**
+     * Runs one job of cron now: Mage::runCron('sales_clean_quotes')
+     */
+    public static function runCron(string $code): void
+    {
+        $job = self::cronJobs()->get($code) ?? throw new \InvalidArgumentException("There is no cron job \"$code\"");
+        self::asArea(Area::AREA_CRONTAB, static function () use ($job, $code) {
+            // some jobs read their own row of the schedule
+            $schedule = \Mage::create(\Magento\Cron\Model\Schedule::class)->setJobCode($code);
+            \Mage::get($job['class'])->{$job['method']}($schedule);
+        });
+    }
+
+    /**
+     * @return Collection<int, string> modules that are switched on
+     */
+    public static function modules(): Collection
+    {
+        return new Collection(\Mage::get(ModuleListInterface::class)->getNames());
+    }
+
+    public static function hasModule(string $name): bool
+    {
+        return \Mage::get(ModuleListInterface::class)->has($name);
     }
 
     // ---------------------------------------------------------------- CSV

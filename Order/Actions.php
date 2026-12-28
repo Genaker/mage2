@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Mage\Order;
 
+use Mage\Cart\Cart;
+use Mage\Support\Query;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Sales\Api\Data\CreditmemoCreationArgumentsInterfaceFactory;
 use Magento\Sales\Api\Data\CreditmemoItemCreationInterfaceFactory;
@@ -16,12 +18,16 @@ use Magento\Sales\Api\RefundInvoiceInterface;
 use Magento\Sales\Api\RefundOrderInterface;
 use Magento\Sales\Api\ShipOrderInterface;
 use Magento\Sales\Model\Order as OrderModel;
+use Magento\Sales\Model\Order\Address;
 use Magento\Sales\Model\Order\Creditmemo;
 use Magento\Sales\Model\Order\CreditmemoRepository;
 use Magento\Sales\Model\Order\Invoice;
 use Magento\Sales\Model\Order\InvoiceRepository;
 use Magento\Sales\Model\Order\Shipment;
 use Magento\Sales\Model\Order\ShipmentRepository;
+use Magento\Sales\Model\ResourceModel\Order\Creditmemo\Collection as CreditmemoCollection;
+use Magento\Sales\Model\ResourceModel\Order\Invoice\Collection as InvoiceCollection;
+use Magento\Sales\Model\ResourceModel\Order\Shipment\Collection as ShipmentCollection;
 
 /**
  * What happens to an order after it is made. The order is its number (text), its ID (integer) or the order itself.
@@ -172,7 +178,66 @@ trait Actions
         return self::save($order);
     }
 
+    /**
+     * The same products in a new cart, with the options, the customer and the addresses of the order:
+     * Order::reorder('000000012')->shipping('flatrate_flatrate')->payment('checkmo')->order()
+     *
+     * The prices are the ones of today.
+     */
+    public static function reorder(int|string|OrderModel $order): Cart
+    {
+        $order = self::model($order);
+        $cart = Cart::create((int)$order->getStoreId());
+        $order->getCustomerId() ? $cart->customer((int)$order->getCustomerId()) : $cart->email($order->getCustomerEmail());
+        foreach ($order->getAllVisibleItems() as $item) {
+            $request = $item->getProductOptionByCode('info_buyRequest') ?: [];
+            $choice = array_intersect_key($request, array_flip(
+                ['super_attribute', 'bundle_option', 'bundle_option_qty', 'options', 'links']
+            ));
+            $cart->add((int)$item->getProductId(), (float)$item->getQtyOrdered(), $choice);
+        }
+        $cart->billingAddress(self::address($order->getBillingAddress()));
+        if ($order->getShippingAddress()) {
+            $cart->shippingAddress(self::address($order->getShippingAddress()));
+        }
+
+        return $cart;
+    }
+
+    /**
+     * Order::invoices()->where('state', 2)->get(), or only of one order: Order::invoices('000000012')
+     */
+    public static function invoices(int|string|OrderModel|null $order = null): Query
+    {
+        return self::documents(InvoiceCollection::class, $order);
+    }
+
+    public static function shipments(int|string|OrderModel|null $order = null): Query
+    {
+        return self::documents(ShipmentCollection::class, $order);
+    }
+
+    public static function creditmemos(int|string|OrderModel|null $order = null): Query
+    {
+        return self::documents(CreditmemoCollection::class, $order);
+    }
+
     // ---------------------------------------------------------------- inside
+
+    private static function documents(string $collection, int|string|OrderModel|null $order): Query
+    {
+        $query = new Query(\Mage::create($collection));
+
+        return $order === null ? $query : $query->where('order_id', (int)self::model($order)->getEntityId());
+    }
+
+    private static function address(Address $address): array
+    {
+        return array_intersect_key($address->getData(), array_flip([
+            'prefix', 'firstname', 'middlename', 'lastname', 'suffix', 'company', 'street', 'city', 'region',
+            'region_id', 'postcode', 'country_id', 'telephone', 'fax', 'vat_id', 'email',
+        ]));
+    }
 
     private static function model(int|string|OrderModel $order): OrderModel
     {
