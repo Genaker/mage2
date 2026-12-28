@@ -270,18 +270,42 @@ Mage::transaction(function () {                     // everything is saved, or n
     Mage::table('my_log')->insert(['text' => 'new price']);
 });
 
-class Subscriber extends \Mage\DB\Model
+```
+
+### Eloquent models
+
+`Mage::model()` gives a ready model for a table of Magento: 346 of them with 745 relations, from
+[Laragento](https://github.com/Genaker/laragento), which Composer installs too.
+
+```php
+Mage::model('sales_order')->with('sales_order_items')->where('status', 'pending')->latest()->limit(10)->get();
+Mage::model('newsletter_subscriber')->where('subscriber_status', 1)->count();
+Mage::model('customer_entity')->has('sales_orders')->pluck('email');
+```
+
+| | `Mage::orders()`, `Mage::products()` | `Mage::model('sales_order')` |
+|---|---|---|
+| You get | objects of Magento | Eloquent models |
+| Events, plugins, prices | yes | no |
+| Relations | methods of Magento | `with()`, `has()`, `whereHas()` |
+| Good for | changing products and orders, selling | reading: reports, export, ERP, API |
+
+**Write with care.** `Mage::model('...')->update()` changes only the table. Magento does not run its events and does not
+refresh its indexes and cache. To change products and orders use `Mage::product()` and `Mage::order()`.
+
+For a table of another module write your own model:
+
+```php
+class Message extends \Mage\DB\Model
 {
-    protected $table = 'newsletter_subscriber';
-    protected $primaryKey = 'subscriber_id';
-    public $timestamps = false;
+    protected $table = 'my_message';
+    protected $primaryKey = 'message_id';
 }
-Subscriber::where('subscriber_status', 1)->count();
+Message::where('is_read', 0)->count();
 ```
 
 There is no second connection: Laravel and Magento share one, so they also share their transactions.
 `Mage::getConnection()` is Magento's own adapter. When the connection is lost or Magento opens it again, Laravel follows.
-The models of [Laragento](https://github.com/Genaker/laragento) use the same connection after `Laragento\DB::connectMagento(BP)`.
 
 ## Pages and blocks
 

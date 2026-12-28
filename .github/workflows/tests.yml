@@ -70,7 +70,7 @@ jobs:
         run: |
           # the same way as everybody installs it
           composer config repositories.mage path ../mage
-          composer require --no-interaction --no-progress -W "mage/mage:@dev" psy/psysh genaker/laragento:dev-main \
+          composer require --no-interaction --no-progress -W "mage/mage:@dev" psy/psysh \
             "illuminate/database:^${{ matrix.laravel }}" "illuminate/http:^${{ matrix.laravel }}"
           composer show illuminate/database | grep versions
           engine=postgresql; port=5432; search=postgres
@@ -157,7 +157,7 @@ jobs:
           composer update $options
           cp composer.lock before.lock
           # without -W: Composer may not touch what the shop already has
-          composer require "mage/mage:@dev" genaker/laragento:dev-main $options
+          composer require "mage/mage:@dev" $options
           php -r '
             $read = fn ($file) => array_column(json_decode(file_get_contents($file), true)["packages"], "version", "name");
             $before = $read("before.lock");

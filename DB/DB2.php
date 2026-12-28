@@ -6,6 +6,8 @@ namespace Mage\DB;
 use Illuminate\Container\Container;
 use Illuminate\Database\Capsule\Manager;
 use Illuminate\Database\Connection;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 use Magento\Framework\App\DeploymentConfig;
 use Magento\Framework\App\ResourceConnection;
 
@@ -49,6 +51,23 @@ class DB2 extends Manager
         self::boot();
 
         return parent::table($table, $as, $connection);
+    }
+
+    /**
+     * Query of the Laragento model for this table
+     */
+    public static function model(string $table): Builder
+    {
+        self::boot();
+        // sales_order: SalesOrder, core_config_data: CoreConfigDatum
+        $class = 'Laragento\\Models\\' . Str::studly(Str::singular($table));
+        if (!preg_match('/^\w+$/', $table) || !class_exists($class) || (new $class())->getTable() !== $table) {
+            throw new \InvalidArgumentException(
+                "Laragento has no model for the table \"$table\". Use Mage::table() or extend \\Mage\\DB\\Model."
+            );
+        }
+
+        return $class::query();
     }
 
     public static function schema($connection = null)

@@ -56,9 +56,6 @@ class ConnectionTest extends TestCase
 
     public function testLaragentoUsesTheSameConnection(): void
     {
-        if (!class_exists(\Laragento\DB::class) || !method_exists(\Laragento\DB::class, 'useConnection')) {
-            self::markTestSkipped('Laragento is not installed');
-        }
         \Laragento\DB::connectMagento(BP);
         $models = \Laragento\Models\CoreConfigDatum::where('path', self::PATH);
         self::assertSame(Mage::db()->getPdo(), $models->getConnection()->getPdo());

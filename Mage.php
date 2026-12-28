@@ -153,6 +153,17 @@ class Mage
     }
 
     /**
+     * Eloquent model of Laragento by the name of the table:
+     * Mage::model('sales_order')->with('sales_order_items')->where('status', 'pending')->get()
+     *
+     * For reading. It writes to the table only: no events, indexes or cache of Magento.
+     */
+    public static function model(string $table): \Illuminate\Database\Eloquent\Builder
+    {
+        return DB2::model($table);
+    }
+
+    /**
      * Runs the function in a transaction: everything is saved, or nothing when it throws
      */
     public static function transaction(callable $callback): mixed
